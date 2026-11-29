@@ -1,3 +1,4 @@
+import {readQR} from './decode.mjs';
 import * as music from './spotify.mjs?v=rounds2';
 import {cardURL, resolveCard} from './resolver.mjs?v=links1';
 const $ = s => document.querySelector(s);
@@ -204,7 +205,7 @@ scan.onclick = async () => {
         canvas.width = Math.round(video.videoWidth * scale); canvas.height = Math.round(video.videoHeight * scale);
         ctx.drawImage(video,0,0,canvas.width,canvas.height);
         const pixels = ctx.getImageData(0,0,canvas.width,canvas.height);
-        const code = window.jsQR(pixels.data,canvas.width,canvas.height);
+        const code = readQR(pixels,window.jsQR);
         if (code) {useCode(code.data); return;}
       }
       timer = setTimeout(frame,140);
