@@ -1,4 +1,4 @@
-import * as music from './spotify.mjs?v=devices1';
+import * as music from './spotify.mjs?v=rounds2';
 import {resolveCard} from './resolver.mjs';
 const $ = s => document.querySelector(s);
 const status = $('#status'), player = $('#player'), video = $('video');
@@ -6,7 +6,7 @@ const scan = $('#scan'), cancel = $('#cancel'), play = $('#play'), reveal = $('#
 let decks, stream, round = 0, timer, pendingCard, playing, track, started, busy;
 const catalog = async () => decks ||= await fetch('./catalog.json').then(r => {
   if (!r.ok) throw Error('Catalogus laden mislukt. Probeer opnieuw.');
-  return r.json();
+  return r.json().catch(() => { throw Error('De Hitster-catalogus is onleesbaar. Ververs de scanner en probeer opnieuw.'); });
 });
 function accountUI() {
   const signed = music.connected();
@@ -42,7 +42,7 @@ function reset() {
   return round;
 }
 const deviceSelect = $('#device'), refresh = $('#refresh');
-let activeDevice, deviceRequest = 0;
+let activeDevice, lastOutput, deviceRequest = 0;
 async function listDevices() {
   const request = ++deviceRequest;
   const list = await music.devices();
@@ -76,17 +76,37 @@ async function playback(action) {
       return;
     }
     const preferred = deviceSelect.value;
-    const list = await listDevices();
-    const device = preferred ? list.find(d=>d.id===preferred) : list.find(d=>d.is_active) || (list.length===1 && list[0]);
-    if (!device) throw Error(list.length ? 'Kies je afspeelapparaat en tik op Afspelen.' : 'Open Spotify op je telefoon en speel kort muziek. Ga terug en tik op Afspelen. Je kaart blijft klaarstaan.');
-    if (action === music.resume && device.id===activeDevice) await music.resume(device.id);
-    else await music.startTrack(track,device.id);
+    const chooseOutput = async () => {
+      const list = await listDevices();
+      const selected = preferred ? list.find(d=>d.id===preferred) : list.find(d=>d.is_active) || (list.length===1 && list[0]);
+      if (!selected) throw Error(list.length ? 'Kies je afspeelapparaat en tik op Afspelen.' : 'Open Spotify en speel kort muziek. Kom terug en tik op Afspelen. Je kaart blijft klaarstaan.');
+      return selected;
+    };
+    let device = lastOutput && (!preferred || lastOutput.id===preferred) ? lastOutput : await chooseOutput();
+    try {
+      if (action === music.resume && device.id===activeDevice) await music.resume(device.id);
+      else await music.startTrack(track,device.id);
+    } catch (error) {
+      if (error.status !== 404 || device !== lastOutput) throw error;
+      lastOutput = null;
+      device = await chooseOutput();
+      await music.startTrack(track,device.id);
+    }
+    lastOutput = device;
     activeDevice = device.id;
     let actual;
     for (const delay of [350,650,1000,1500]) {
       await new Promise(done=>setTimeout(done,delay));
       if (current !== round) return;
-      actual = await music.state();
+      try {
+        actual = await music.state();
+      } catch (error) {
+        if (!music.connected()) throw error;
+        started = playing = true;
+        play.textContent = 'Pauzeren';
+        status.textContent = 'Afspeelopdracht verstuurd naar '+device.name+'. '+error.message;
+        return;
+      }
       if (actual?.is_playing && actual.device?.id===device.id && [actual.item?.id,actual.item?.linked_from?.id].includes(track)) {
         playing = started = true;
         play.textContent = 'Pauzeren';
@@ -166,10 +186,7 @@ const canvas = document.createElement('canvas');
 const ctx = canvas.getContext('2d',{willReadFrequently:true});
 scan.onclick = async () => {
   if (busy || !music.connected()) return;
-  if (playing) {
-    await playback(music.pause);
-    if (playing || !music.connected()) return;
-  }
+  // Request the camera directly from the tap. A new URI replaces the previous song.
   const current = reset();
   reveal.textContent = 'Onthul nummer';
   scan.hidden = true; cancel.hidden = false;

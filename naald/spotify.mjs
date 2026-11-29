@@ -49,7 +49,17 @@ async function api(path, method='GET', body, retry=true) {
     await refreshing;
   }
   const response = await fetch('https://api.spotify.com/v1/'+path,{method,headers:{Authorization:'Bearer '+session.access_token,...(body && {'Content-Type':'application/json'})},body:body && JSON.stringify(body)});
-  if (response.ok) return response.status===204 ? null : response.text().then(text=>text ? JSON.parse(text) : null);
+  if (response.ok) {
+    if (method !== 'GET' || response.status === 204) return null;
+    const text = (await response.text()).trim();
+    if (!text && path === 'me/player') return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      const purpose = path === 'me/player' ? 'afspeelstatus' : path.endsWith('/devices') ? 'apparatenlijst' : 'nummerinformatie';
+      throw Error('Spotify stuurde een onleesbare '+purpose+'.');
+    }
+  }
   if (response.status===401 && retry) {session.expires=0;return api(path,method,body,false);}
   if (response.status===401) {logout();throw Error('Je sessie is verlopen. Log opnieuw in.');}
   if (response.status===403) {
@@ -57,8 +67,11 @@ async function api(path, method='GET', body, retry=true) {
     const reason = detail.error?.reason || detail.error?.message || '';
     throw Error('Spotify weigert toegang (403). Controleer Premium en User Management in het Spotify Developer Dashboard.' + (reason ? ' Spotify meldt: ' + reason : ''));
   }
-  if (response.status===404) throw Error('Open Spotify en speel even muziek op het gewenste apparaat. Kom terug en tik op Afspelen.');
-  if (response.status===429) throw Error('Spotify is even bezet. Probeer het straks opnieuw.');
+  if (response.status===404) throw Object.assign(Error('Open Spotify en speel even muziek op het gewenste apparaat. Kom terug en tik op Afspelen.'),{status:404});
+  if (response.status===429) {
+    const seconds = Number(response.headers.get('Retry-After'));
+    throw Error('Spotify ontvangt te veel verzoeken (429). ' + (seconds > 0 ? 'Wacht '+seconds+' seconden en tik dan op Afspelen.' : 'Wacht even en tik dan op Afspelen.'));
+  }
   throw Error('Spotify kon deze actie niet uitvoeren. Probeer opnieuw.');
 }
 export async function devices() {
