@@ -52,12 +52,22 @@ async function api(path, method='GET', body, retry=true) {
   if (response.ok) return response.status===204 ? null : response.text().then(text=>text ? JSON.parse(text) : null);
   if (response.status===401 && retry) {session.expires=0;return api(path,method,body,false);}
   if (response.status===401) {logout();throw Error('Je sessie is verlopen. Log opnieuw in.');}
-  if (response.status===403) throw Error('Spotify weigert toegang. Controleer Premium en de gebruikerstoegang van deze Spotify-app.');
+  if (response.status===403) {
+    const detail = await response.json().catch(()=>({}));
+    const reason = detail.error?.reason || detail.error?.message || '';
+    throw Error('Spotify weigert toegang (403). Controleer Premium en User Management in het Spotify Developer Dashboard.' + (reason ? ' Spotify meldt: ' + reason : ''));
+  }
   if (response.status===404) throw Error('Open Spotify en speel even muziek op het gewenste apparaat. Kom terug en tik op Afspelen.');
   if (response.status===429) throw Error('Spotify is even bezet. Probeer het straks opnieuw.');
   throw Error('Spotify kon deze actie niet uitvoeren. Probeer opnieuw.');
 }
-export const startTrack = id => api('me/player/play','PUT',{uris:['spotify:track:'+id],position_ms:0});
-export const resume = () => api('me/player/play','PUT');
-export const pause = () => api('me/player/pause','PUT');
+export async function devices() {
+  const result = await api('me/player/devices');
+  return result.devices.filter(d => d.id && !d.is_restricted);
+}
+const target = id => '?device_id='+encodeURIComponent(id);
+export const startTrack = (id,device) => api('me/player/play'+target(device),'PUT',{uris:['spotify:track:'+id],position_ms:0});
+export const resume = device => api('me/player/play'+target(device),'PUT');
+export const pause = device => api('me/player/pause'+target(device),'PUT');
+export const state = () => api('me/player');
 export const metadata = id => api('tracks/'+id);

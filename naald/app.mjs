@@ -1,4 +1,4 @@
-import * as music from './spotify.mjs';
+import * as music from './spotify.mjs?v=devices1';
 import {resolveCard} from './resolver.mjs';
 const $ = s => document.querySelector(s);
 const status = $('#status'), player = $('#player'), video = $('video');
@@ -12,12 +12,12 @@ function accountUI() {
   const signed = music.connected();
   $('#login').disabled = false;
   $('#login').hidden = signed;
-  $('#logout').hidden = scan.hidden = $('details').hidden = !signed;
+  $('#output').hidden = $('#logout').hidden = scan.hidden = $('details').hidden = !signed;
 }
 $('#login').onclick = () => music.login().catch(e => status.textContent = e.message);
 $('#logout').onclick = async () => {
   if (busy) return;
-  try { if (playing) await music.pause(); }
+  try { if (playing) await music.pause(activeDevice); }
   finally {music.logout(); reset(); accountUI(); status.textContent = 'Je bent uitgelogd.';}
 };
 
@@ -41,25 +41,68 @@ function reset() {
   play.disabled = false;
   return round;
 }
+const deviceSelect = $('#device'), refresh = $('#refresh');
+let activeDevice, deviceRequest = 0;
+async function listDevices() {
+  const request = ++deviceRequest;
+  const list = await music.devices();
+  if (request === deviceRequest) {
+    const selected = deviceSelect.value;
+    deviceSelect.replaceChildren(new Option('Automatisch kiezen',''), ...list.map(d=>new Option(d.name,d.id)));
+    deviceSelect.value = list.some(d=>d.id===selected) ? selected : '';
+    $('#devicesInfo').textContent = list.length ? '' : 'Open de Spotify-app op je telefoon, speel kort muziek en tik hier op Zoek apparaten.';
+  }
+  return list;
+}
+refresh.onclick = async () => {
+  refresh.disabled = true;
+  try {await listDevices();}
+  catch (e) {$('#devicesInfo').textContent = e.message; if (!music.connected()) accountUI();}
+  finally {refresh.disabled = false;}
+};
+deviceSelect.onchange = () => {
+  if (track) { playing = started = false; play.textContent = 'Afspelen'; status.textContent = 'Tik op Afspelen voor dit apparaat.'; }
+};
 async function playback(action) {
   if (busy || !track) return;
   busy = true;
   const current = round;
-  play.disabled = scan.disabled = $('#logout').disabled = true;
+  play.disabled = scan.disabled = refresh.disabled = deviceSelect.disabled = $('#logout').disabled = true;
   try {
-    await action();
-    if (current !== round) return;
-    playing = action !== music.pause;
-    started = true;
-    play.textContent = playing ? 'Pauzeren' : 'Hervatten';
-    status.textContent = playing ? 'Luister en plaats de kaart op de tijdlijn.' : 'Gepauzeerd.';
+    if (action === music.pause) {
+      await music.pause(activeDevice);
+      playing = false;
+      play.textContent = 'Hervatten'; status.textContent = 'Gepauzeerd.';
+      return;
+    }
+    const preferred = deviceSelect.value;
+    const list = await listDevices();
+    const device = preferred ? list.find(d=>d.id===preferred) : list.find(d=>d.is_active) || (list.length===1 && list[0]);
+    if (!device) throw Error(list.length ? 'Kies je afspeelapparaat en tik op Afspelen.' : 'Open Spotify op je telefoon en speel kort muziek. Ga terug en tik op Afspelen. Je kaart blijft klaarstaan.');
+    if (action === music.resume && device.id===activeDevice) await music.resume(device.id);
+    else await music.startTrack(track,device.id);
+    activeDevice = device.id;
+    let actual;
+    for (const delay of [350,650,1000,1500]) {
+      await new Promise(done=>setTimeout(done,delay));
+      if (current !== round) return;
+      actual = await music.state();
+      if (actual?.is_playing && actual.device?.id===device.id && [actual.item?.id,actual.item?.linked_from?.id].includes(track)) {
+        playing = started = true;
+        play.textContent = 'Pauzeren';
+        status.textContent = 'Speelt op ' + device.name + (actual.device.volume_percent===0 ? ' · Volume staat op nul.' : '.');
+        return;
+      }
+    }
+    throw Error('Spotify bevestigt nog geen weergave op '+device.name+'. Open Spotify op dat apparaat en tik hier opnieuw op Afspelen.');
   } catch (e) {
     if (current !== round) return;
     status.textContent = e.message;
+    if (action !== music.pause) {playing = started = false; play.textContent = 'Afspelen';}
     if (!music.connected()) { reset(); accountUI(); }
   } finally {
     busy = false;
-    play.disabled = scan.disabled = $('#logout').disabled = false;
+    play.disabled = scan.disabled = refresh.disabled = deviceSelect.disabled = $('#logout').disabled = false;
   }
 }
 function showTrack(id) {
@@ -71,7 +114,7 @@ function showTrack(id) {
   play.textContent = 'Afspelen';
   reveal.textContent = 'Onthul nummer';
   scan.textContent = 'Volgende kaart';
-  return playback(() => music.startTrack(id));
+  return playback(music.startTrack);
 }
 async function useCode(value) {
   if (busy || !music.connected()) return;
@@ -90,7 +133,7 @@ async function useCode(value) {
     pendingCard = result.choose;
     const choices = Object.entries(index).filter(([,d]) => d.cards[pendingCard]).sort((a,b)=>a[1].name.localeCompare(b[1].name));
     if (!choices.length) throw Error('Kaartnummer onbekend.');
-    $('select').replaceChildren(new Option('Selecteer editie…',''), ...choices.map(([sku,d])=>new Option(d.name+' ('+sku+')',sku)));
+    $('#edition select').replaceChildren(new Option('Selecteer editie…',''), ...choices.map(([sku,d])=>new Option(d.name+' ('+sku+')',sku)));
     $('#edition').hidden = false;
     $('#title').textContent = 'Welke editie speel je?';
     status.textContent = 'Deze kaart vermeldt geen herkenbare editie.';
@@ -100,13 +143,13 @@ async function useCode(value) {
     status.textContent = e instanceof TypeError ? 'Controleer de link en je internetverbinding.' : e.message;
   }
 }
-$('select').onchange = e => {
+$('#edition select').onchange = e => {
   if (e.target.value) { $('#edition').hidden = true; showTrack(decks[e.target.value].cards[pendingCard]); }
 };
 $('form').onsubmit = e => {
   e.preventDefault(); const value = $('#link').value; $('details').open = false; $('#link').value = ''; useCode(value);
 };
-play.onclick = () => playback(playing ? music.pause : started ? music.resume : () => music.startTrack(track));
+play.onclick = () => playback(playing ? music.pause : started ? music.resume : music.startTrack);
 reveal.onclick = async () => {
   if (!player.hidden) {player.hidden = true; reveal.textContent = 'Onthul nummer'; return;}
   const current = round;
@@ -158,10 +201,11 @@ scan.onclick = async () => {
 };
 cancel.onclick = () => {reset(); $('#title').textContent = 'Klaar om te scannen'; status.textContent = 'Pak de volgende muziekkaart.';};
 document.addEventListener('visibilitychange',()=>{if(document.hidden && !cancel.hidden) cancel.click();});
-window.addEventListener('pagehide',reset);
+window.addEventListener('pagehide',() => {if (!cancel.hidden) cancel.click();});
 
 try {
   await music.finishLogin();
   status.textContent = music.connected() ? 'Scan je eerste muziekkaart.' : 'Log in met Spotify Premium om hele nummers te spelen.';
 } catch (e) { status.textContent = e.message; }
 accountUI();
+if (music.connected()) refresh.click();
