@@ -1,7 +1,12 @@
 const legacy = { nl:'aaaa0001', de:'aaaa0002', es:'aaaa0003', fr:'aaaa0004', uk:'aaaa0005', it:'aaac0001' };
+export function cardURL(text) {
+  let value = text.trim();
+  if (/^(?:www\.)?(?:hitstergame\.com|hitster\.jumboplay\.com|open\.spotify\.com|spotify\.link)\//i.test(value)) value = 'https://'+value;
+  try { return new URL(value); }
+  catch { throw Error('De QR-code bevat geen herkenbare kaartlink.'); }
+}
 export function resolveCard(text, decks) {
-  let url;
-  try { url = new URL(text.trim()); } catch { throw Error('Dit is geen geldige kaartlink.'); }
+  const url = text instanceof URL ? text : cardURL(text);
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port) throw Error('Onbekende kaartlink.');
   const host = url.hostname.toLowerCase().replace(/^www\./,'');
   const path = url.pathname.replace(/\/+$/,'');

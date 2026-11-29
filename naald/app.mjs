@@ -1,10 +1,10 @@
 import * as music from './spotify.mjs?v=rounds2';
-import {resolveCard} from './resolver.mjs';
+import {cardURL, resolveCard} from './resolver.mjs?v=links1';
 const $ = s => document.querySelector(s);
 const status = $('#status'), player = $('#player'), video = $('video');
 const scan = $('#scan'), cancel = $('#cancel'), play = $('#play'), reveal = $('#reveal'), spotify = $('#spotify');
 let decks, stream, round = 0, timer, pendingCard, playing, track, started, busy;
-const catalog = async () => decks ||= await fetch('./catalog.json').then(r => {
+const catalog = async () => decks ||= await fetch(new URL('./catalog.json', import.meta.url)).catch(() => { throw Error('De Hitster-catalogus kon niet worden gedownload. Controleer je verbinding en scan dezelfde kaart opnieuw.'); }).then(r => {
   if (!r.ok) throw Error('Catalogus laden mislukt. Probeer opnieuw.');
   return r.json().catch(() => { throw Error('De Hitster-catalogus is onleesbaar. Ververs de scanner en probeer opnieuw.'); });
 });
@@ -140,10 +140,10 @@ async function useCode(value) {
   if (busy || !music.connected()) return;
   const current = reset();
   try {
-    const url = new URL(value.trim());
+    const url = cardURL(value);
     const index = /^(www\.)?(hitstergame\.com|hitster\.jumboplay\.com)$/i.test(url.hostname) ? await catalog() : {};
     if (round !== current) return;
-    const result = resolveCard(value, index);
+    const result = resolveCard(url, index);
     if (result.track) return showTrack(result.track);
     if (result.shortLink) {
       $('#title').textContent = 'Verkorte Spotify-link';
@@ -160,7 +160,7 @@ async function useCode(value) {
   } catch (e) {
     if (current !== round) return;
     $('#title').textContent = 'Probeer een andere kaart';
-    status.textContent = e instanceof TypeError ? 'Controleer de link en je internetverbinding.' : e.message;
+    status.textContent = e.message;
   }
 }
 $('#edition select').onchange = e => {

@@ -9,6 +9,10 @@ for (const [sku,deck] of Object.entries(decks)) {
     count++;
   }
 }
+for (const prefix of ['www.hitstergame.com', 'hitstergame.com', 'HTTPS://WWW.HITSTERGAME.COM']) {
+  assert.equal(resolveCard(prefix+'/nl/aaaa0006/00001',decks).track,decks.aaaa0006.cards['1']);
+}
+assert.throws(()=>resolveCard('hitstergame.com.example.com/nl/00001',decks));
 const id = decks.aaaa0001.cards['1'];
 assert.equal(resolveCard('https://www.hitstergame.com/nl/00001',decks).track,id);
 assert.equal(resolveCard('https://open.spotify.com/intl-nl/track/'+id+'?si=abc',decks).track,id);
