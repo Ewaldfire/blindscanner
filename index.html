@@ -1,6 +1,12 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <script>
+    const callback = new URLSearchParams(location.search);
+    if (callback.get('state')?.startsWith('naald-') && (callback.has('code') || callback.has('error'))) {
+      location.replace('./naald/' + location.search);
+    }
+  </script>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Blind Spotify Scanner - Full</title>

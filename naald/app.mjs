@@ -1,17 +1,25 @@
+import * as music from './spotify.mjs';
 import {resolveCard} from './resolver.mjs';
 const $ = s => document.querySelector(s);
 const status = $('#status'), player = $('#player'), video = $('video');
 const scan = $('#scan'), cancel = $('#cancel'), play = $('#play'), reveal = $('#reveal'), spotify = $('#spotify');
-let decks, stream, controller, round = 0, timer, pendingCard, waiting, playing;
+let decks, stream, round = 0, timer, pendingCard, playing, track, started, busy;
 const catalog = async () => decks ||= await fetch('./catalog.json').then(r => {
   if (!r.ok) throw Error('Catalogus laden mislukt. Probeer opnieuw.');
   return r.json();
 });
-let embedApi;
-window.onSpotifyIframeApiReady = api => { embedApi = api; if (waiting) waiting(); };
-const sdk = document.createElement('script');
-sdk.src = 'https://open.spotify.com/embed/iframe-api/v1';
-document.head.append(sdk);
+function accountUI() {
+  const signed = music.connected();
+  $('#login').disabled = false;
+  $('#login').hidden = signed;
+  $('#logout').hidden = scan.hidden = $('details').hidden = !signed;
+}
+$('#login').onclick = () => music.login().catch(e => status.textContent = e.message);
+$('#logout').onclick = async () => {
+  if (busy) return;
+  try { if (playing) await music.pause(); }
+  finally {music.logout(); reset(); accountUI(); status.textContent = 'Je bent uitgelogd.';}
+};
 
 function stopCamera() {
   clearTimeout(timer);
@@ -23,9 +31,9 @@ function stopCamera() {
 }
 function reset() {
   round++;
-  waiting = null;
+
   stopCamera();
-  controller?.destroy(); controller = null;
+  track = null; started = false;
   playing = false;
   player.replaceChildren();
   player.hidden = play.hidden = reveal.hidden = spotify.hidden = $('#edition').hidden = true;
@@ -33,45 +41,40 @@ function reset() {
   play.disabled = false;
   return round;
 }
-function showTrack(id) {
+async function playback(action) {
+  if (busy || !track) return;
+  busy = true;
   const current = round;
-  reveal.textContent = 'Onthul nummer';
-  $('#title').textContent = 'Welke hit hoor je?';
-  status.textContent = 'Spotify-speler laden…';
-  spotify.href = 'https://open.spotify.com/track/' + id;
-  spotify.hidden = false;
-  scan.textContent = 'Volgende kaart';
-  player.hidden = false;
-  player.className = 'mask';
-  player.inert = true;
-  const slot = document.createElement('div');
-  player.append(slot);
-  function create() {
-    waiting = null;
-    embedApi.createController(slot, {uri:'spotify:track:'+id, width:'100%', height:152}, c => {
-      if (current !== round) { c.destroy(); return; }
-      controller = c;
-      c.addListener('ready', () => {
-        if (round !== current) return;
-        play.hidden = reveal.hidden = false;
-        play.textContent = 'Afspelen';
-        status.textContent = 'Tik op afspelen. Titel en artiest blijven verborgen.';
-        c.play();
-      });
-      c.addListener('playback_update', ({data}) => {
-        if (round !== current) return;
-        playing = !data.isPaused;
-        play.textContent = playing ? 'Pauzeren' : 'Afspelen';
-        if (playing) status.textContent = 'Luister en plaats de kaart op de tijdlijn.';
-      });
-    });
+  play.disabled = scan.disabled = $('#logout').disabled = true;
+  try {
+    await action();
+    if (current !== round) return;
+    playing = action !== music.pause;
+    started = true;
+    play.textContent = playing ? 'Pauzeren' : 'Hervatten';
+    status.textContent = playing ? 'Luister en plaats de kaart op de tijdlijn.' : 'Gepauzeerd.';
+  } catch (e) {
+    if (current !== round) return;
+    status.textContent = e.message;
+    if (!music.connected()) { reset(); accountUI(); }
+  } finally {
+    busy = false;
+    play.disabled = scan.disabled = $('#logout').disabled = false;
   }
-  if (embedApi) create(); else waiting = create;
-  setTimeout(() => {
-    if (current === round && play.hidden) status.textContent = 'De speler reageert nog niet. Je kunt het nummer openen in Spotify.';
-  }, 7500);
+}
+function showTrack(id) {
+  track = id;
+  $('#title').textContent = 'Welke hit hoor je?';
+  status.textContent = 'Spotify start het nummer vanaf het begin…';
+  spotify.href = 'https://open.spotify.com/track/' + id;
+  spotify.hidden = play.hidden = reveal.hidden = false;
+  play.textContent = 'Afspelen';
+  reveal.textContent = 'Onthul nummer';
+  scan.textContent = 'Volgende kaart';
+  return playback(() => music.startTrack(id));
 }
 async function useCode(value) {
+  if (busy || !music.connected()) return;
   const current = reset();
   try {
     const url = new URL(value.trim());
@@ -103,15 +106,27 @@ $('select').onchange = e => {
 $('form').onsubmit = e => {
   e.preventDefault(); const value = $('#link').value; $('details').open = false; $('#link').value = ''; useCode(value);
 };
-play.onclick = () => { if (playing) controller?.pause(); else controller?.play(); };
-reveal.onclick = () => {
-  player.classList.toggle('mask');
-  player.inert = player.classList.contains('mask');
-  reveal.textContent = player.inert ? 'Onthul nummer' : 'Verberg nummer';
+play.onclick = () => playback(playing ? music.pause : started ? music.resume : () => music.startTrack(track));
+reveal.onclick = async () => {
+  if (!player.hidden) {player.hidden = true; reveal.textContent = 'Onthul nummer'; return;}
+  const current = round;
+  reveal.disabled = true;
+  try {
+    const info = await music.metadata(track);
+    if (round !== current) return;
+    player.textContent = info.name + ' — ' + info.artists.map(a => a.name).join(', ');
+    player.hidden = false; reveal.textContent = 'Verberg nummer';
+  } catch (e) { if (round === current) status.textContent = e.message; }
+  finally {reveal.disabled = false;}
 };
 const canvas = document.createElement('canvas');
 const ctx = canvas.getContext('2d',{willReadFrequently:true});
 scan.onclick = async () => {
+  if (busy || !music.connected()) return;
+  if (playing) {
+    await playback(music.pause);
+    if (playing || !music.connected()) return;
+  }
   const current = reset();
   reveal.textContent = 'Onthul nummer';
   scan.hidden = true; cancel.hidden = false;
@@ -144,3 +159,9 @@ scan.onclick = async () => {
 cancel.onclick = () => {reset(); $('#title').textContent = 'Klaar om te scannen'; status.textContent = 'Pak de volgende muziekkaart.';};
 document.addEventListener('visibilitychange',()=>{if(document.hidden && !cancel.hidden) cancel.click();});
 window.addEventListener('pagehide',reset);
+
+try {
+  await music.finishLogin();
+  status.textContent = music.connected() ? 'Scan je eerste muziekkaart.' : 'Log in met Spotify Premium om hele nummers te spelen.';
+} catch (e) { status.textContent = e.message; }
+accountUI();
