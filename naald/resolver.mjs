@@ -7,6 +7,11 @@ export function cardURL(text) {
 }
 export function resolveCard(text, decks) {
   const url = text instanceof URL ? text : cardURL(text);
+  if (url.protocol === 'spotify:') {
+    const uri = url.pathname.match(/^track:([a-zA-Z0-9]{22})$/);
+    if (uri) return {track:uri[1]};
+    throw Error('Gebruik de Spotify-code van één nummer.');
+  }
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.port) throw Error('Onbekende kaartlink.');
   const host = url.hostname.toLowerCase().replace(/^www\./,'');
   const path = url.pathname.replace(/\/+$/,'');

@@ -16,6 +16,8 @@ assert.throws(()=>resolveCard('hitstergame.com.example.com/nl/00001',decks));
 const id = decks.aaaa0001.cards['1'];
 assert.equal(resolveCard('https://www.hitstergame.com/nl/00001',decks).track,id);
 assert.equal(resolveCard('https://open.spotify.com/intl-nl/track/'+id+'?si=abc',decks).track,id);
+assert.equal(resolveCard('spotify:track:'+id,decks).track,id);
+assert.throws(()=>resolveCard('spotify:playlist:'+id,decks));
 assert.throws(()=>resolveCard('https://open.spotify.com/playlist/'+id,decks));
 assert.throws(()=>resolveCard('https://open.spotify.com.example.com/track/'+id,decks));
 console.log(Object.keys(decks).length+' edities, '+count+' kaarten gecontroleerd.');

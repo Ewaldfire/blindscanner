@@ -1,13 +1,13 @@
-<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#17191a"><title>Naald · Muziekkaartscanner</title><link rel="stylesheet" href="style.css"></head>
+<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#17191a"><title>Naald · Muziekkaartscanner</title><link rel="stylesheet" href="style.css?v=autoplay1"></head>
 <body><main><header><span class="brand">◉ NAALD</span><span>Muziekkaartscanner</span></header>
 <h1>Scan de kaart.<br><i>Raad de hit.</i></h1>
 <section class="deck"><div id="stage"><div class="record" aria-hidden="true"></div><video playsinline muted hidden></video></div>
 <div class="body"><h2 id="title">Klaar voor de eerste kaart?</h2><p id="status" role="status">Leg een Hitster-kaart of jullie Canva-QR voor je neer.</p>
 <p id="player" hidden></p>
-<div id="actions"><button id="login" disabled>Inloggen met Spotify</button><button id="scan" hidden>Scan een kaart</button><button id="cancel" hidden>Annuleer scan</button><button id="play" hidden>Afspelen</button><button id="reveal" hidden>Onthul nummer</button><a id="spotify" hidden target="_blank" rel="noopener noreferrer">Open in Spotify ↗</a></div>
+<div id="actions"><button id="login" disabled>Inloggen met Spotify</button><button id="scan" hidden>Scan een kaart</button><button id="cancel" hidden>Annuleer scan</button><button id="play" hidden>Afspelen</button><button id="reveal" hidden>Onthul nummer</button><a id="wake" hidden href="spotify:">Open Spotify</a><a id="spotify" hidden target="_blank" rel="noopener noreferrer">Open in Spotify ↗</a></div>
 <div id="output" hidden><label>Afspeelapparaat<select id="device"><option value="">Automatisch kiezen</option></select></label><button id="refresh" type="button">Zoek apparaten</button><span role="status" id="devicesInfo"></span></div>
 <label id="edition" hidden>Kies de editie op de doos<select></select></label>
 </div></section>
 <details hidden><summary>Kaartlink plakken</summary><form><label for="link">Hitster- of Spotify-link</label><input type="text" inputmode="url" autocapitalize="none" id="link" placeholder="https://…" required><button>Gebruik link</button></form></details>
 <button id="logout" hidden>Uitloggen</button><footer>Hitster-kaarten &amp; eigen Spotify-QR’s</footer></main>
-<script src="vendor/jsQR.js"></script><script type="module" src="app.mjs?v=cards2"></script></body></html>
+<script src="vendor/jsQR.js"></script><script type="module" src="app.mjs?v=autoplay1"></script></body></html>

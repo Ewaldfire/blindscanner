@@ -19,7 +19,7 @@ export async function login() {
   const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));
   sessionStorage.setItem(flowKey, JSON.stringify({verifier,state}));
   const params = new URLSearchParams({client_id:clientId,response_type:'code',redirect_uri:redirect,
-    scope:'user-modify-playback-state user-read-playback-state',state,code_challenge_method:'S256',code_challenge:encode(new Uint8Array(digest))});
+    scope:'streaming user-read-email user-read-private user-modify-playback-state user-read-playback-state',state,code_challenge_method:'S256',code_challenge:encode(new Uint8Array(digest))});
   location.assign('https://accounts.spotify.com/authorize?' + params);
 }
 async function exchange(params) {
@@ -42,12 +42,17 @@ export async function finishLogin() {
   if (params.has('error')) throw Error('Aanmelding geannuleerd. Je kunt opnieuw inloggen.');
   await exchange({grant_type:'authorization_code',code:params.get('code'),redirect_uri:redirect,code_verifier:flow.verifier});
 }
-async function api(path, method='GET', body, retry=true) {
+export function canStream() { return Boolean(session?.scope?.split(' ').includes('streaming')); }
+export async function token() {
   if (!connected()) throw Error('Log opnieuw in bij Spotify.');
   if (session.expires < Date.now()+30000) {
     refreshing ||= exchange({grant_type:'refresh_token',refresh_token:session.refresh_token}).finally(()=>{refreshing=null;});
     await refreshing;
   }
+  return session.access_token;
+}
+async function api(path, method='GET', body, retry=true) {
+  await token();
   const response = await fetch('https://api.spotify.com/v1/'+path,{method,headers:{Authorization:'Bearer '+session.access_token,...(body && {'Content-Type':'application/json'})},body:body && JSON.stringify(body)});
   if (response.ok) {
     if (method !== 'GET' || response.status === 204) return null;
@@ -67,12 +72,12 @@ async function api(path, method='GET', body, retry=true) {
     const reason = detail.error?.reason || detail.error?.message || '';
     throw Error('Spotify weigert toegang (403). Controleer Premium en User Management in het Spotify Developer Dashboard.' + (reason ? ' Spotify meldt: ' + reason : ''));
   }
-  if (response.status===404) throw Object.assign(Error('Open Spotify en speel even muziek op het gewenste apparaat. Kom terug en tik op Afspelen.'),{status:404});
+  if (response.status===404) throw Object.assign(Error('Spotify vindt dit apparaat niet meer. Tik op Afspelen om opnieuw te zoeken.'),{status:404});
   if (response.status===429) {
     const seconds = Number(response.headers.get('Retry-After'));
     throw Error('Spotify ontvangt te veel verzoeken (429). ' + (seconds > 0 ? 'Wacht '+seconds+' seconden en tik dan op Afspelen.' : 'Wacht even en tik dan op Afspelen.'));
   }
-  throw Error('Spotify kon deze actie niet uitvoeren. Probeer opnieuw.');
+  throw Object.assign(Error('Spotify kon deze actie niet uitvoeren. Probeer opnieuw.'),{status:response.status});
 }
 export async function devices() {
   const result = await api('me/player/devices');
@@ -82,5 +87,6 @@ const target = id => '?device_id='+encodeURIComponent(id);
 export const startTrack = (id,device) => api('me/player/play'+target(device),'PUT',{uris:['spotify:track:'+id],position_ms:0});
 export const resume = device => api('me/player/play'+target(device),'PUT');
 export const pause = device => api('me/player/pause'+target(device),'PUT');
+export const transfer = device => api('me/player','PUT',{device_ids:[device],play:false});
 export const state = () => api('me/player');
 export const metadata = id => api('tracks/'+id);
